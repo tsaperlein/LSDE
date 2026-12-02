@@ -1,0 +1,11 @@
+.DS_Store
+__MACOSX/
+report/build/
+submission/
+evidence/raw/*
+!evidence/raw/.gitkeep
+materials/archives/
+.env
+.aws/
+*.pem
+*.ppk
