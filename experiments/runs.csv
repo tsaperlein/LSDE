@@ -1,1 +1,0 @@
-run_id,instance_type,file_count,min_capacity,desired_capacity,max_capacity,metric,scale_out_threshold,scale_in_threshold,policy_timing,started_at,finished_at,elapsed_seconds,peak_workers,evidence_files,observations

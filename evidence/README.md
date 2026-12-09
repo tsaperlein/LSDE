@@ -1,5 +1,12 @@
-# Lab evidence
+# WordFreq evidence
 
-Store original screenshots in raw/ and include the task, run ID and subject in each filename. Use the same run ID in experiments/runs.csv. For Task C, capture the queue, scaling activity, EC2 instances, S3 and DynamoDB during the run, including scale-out and scale-in. Record timestamps with their time zone and use the same timing boundaries across runs.
+| Where to start | What you’ll find |
+| --- | --- |
+| [Application and scaling setup](lab-setup/README.md) | Tasks A and B, including the worker, queue, results and scaling policies. |
+| [Load test results](load-tests/README.md) | Six runs with settings, recorded completion times and links to screenshots. |
+| [Final configuration and cleanup](lab-cleanup/README.md) | Retained scaling configuration, processing-bucket cleanup and session-end records. |
+| [Detailed evidence catalogue](evidence-catalogue.md) | Each capture explained in context and linked to the supporting AWS records. |
 
-Place reviewed images for the report in report/figures/. Check screenshots for sensitive information before including them.
+Each run has `screenshots/` for review, `notes/` for the timeline and limitations, and `original-records/` for original screenshots, exports, logs and preflight captures. Start with the run’s README.
+
+The original checksum manifests are preserved with their captured paths. Run `make check-evidence` from the repository root to check the corresponding files at their current paths. The [relocation ledger](../archive/organisation/project-layout.csv) records the path changes.
