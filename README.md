@@ -1,29 +1,16 @@
-# LSDE coursework
+# LSDE cloud systems coursework
 
-Read the [shared project guide](docs/PROJECT_GUIDE.md) for the repository layout, experiment workflow and Codex handoffs.
+The project covers **SnapChef**, a proposed cloud architecture for identifying food from photos, and **WordFreq**, a Go workload tested under AWS EC2 Auto Scaling.
 
-Start with [the assessment brief](docs/coursework/Document.pdf) and [the FAQ](docs/coursework/FAQ.pdf). The [interactive coursework guide](docs/coursework/GUIDE.html) opens locally in a browser. Open the copy in this repository consistently if you use its saved progress.
-
-| Location | What to use it for |
+| If you want to… | Start here |
 | --- | --- |
-| docs/coursework/ | Supplied brief, overview, FAQ and interactive guide |
-| materials/archives/ | Original ZIPs retained locally for verification and transfer to the lab |
-| lsde-wordfreq-app/ | Supplied WordFreq application. Follow its README.txt for the Learner Lab setup. |
-| data/ | 140 numbered text files for the load test. Select the numbered files only. |
-| experiments/runs.csv | Record one row per run, including policy settings, timings and evidence filenames. |
-| evidence/raw/ | Local screenshots and observations before selecting report figures |
-| report/sections/ | Write the SnapChef design and WordFreq Tasks A–E here. |
-| report/figures/ | Store your own diagrams and reviewed screenshots here. |
+| Read the PDF sent for assessment | [Submitted report](report/submission/submitted-report.pdf) |
+| Read or rebuild the repository report | [Main report PDF](report/coursework-report.pdf) · [Report source and build guide](report/README.md) |
+| Check screenshots, timings or what happened in a run | [Evidence index](evidence/README.md) |
+| Find the Go application, input data and experiment settings | [WordFreq project](wordfreq/README.md) |
+| Understand the system designs | [SnapChef and WordFreq architecture](docs/architecture.md) |
+| Find the brief, study materials or older drafts | [Coursework guide](docs/PROJECT_GUIDE.md) · [Archive](archive/README.md) |
 
-## Local commands
+Run `make report` to rebuild the main PDF. Use `make check` for the supplied application and dataset or `make check-evidence` to verify the run and cleanup records.
 
-From the repository root, run `make check` to compare the extracted app and dataset against the original ZIPs. This requires Python 3 and both archives in materials/archives/.
-
-Run `make report` to compile the LaTeX draft with latexmk and pdfLaTeX. Open report/build/main.pdf to review it. The initial PDF contains only headings.
-
-## Working through the assessment
-
-1. For Part 1, prepare your own SnapChef diagram and explanation. Allow 500–800 words and at most two A4 pages.
-2. For Part 2, use the supplied app as delivered. Capture the working baseline before changing scaling settings. During load tests, connect each run to its screenshots through the run ID. Use those measurements when writing Tasks B and C.
-3. Complete the redesign and service comparison for Tasks D and E. Allow at most 2,500 words and 18 A4 pages for Part 2. Include numbered references and keep figures and tables within the page limits.
-4. Review the final text-based PDF against the brief and FAQ. Name the final copy with your UoB username. Add the required lab access details only to your private submission copy outside version control.
+This is the private coursework checkout. The report PDFs, screenshots and lab records are local files, so a Git-only checkout requires the private assets to open those links or run the full local checks. [Portfolio overview](docs/portfolio-overview.md) · [Publication review](docs/PUBLICATION.md)

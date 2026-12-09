@@ -1,0 +1,7 @@
+run,instance_type,scale_out_step,workload_files,peak_workers,completion_lower_seconds,completion_upper_seconds
+C-01,t2.micro,1,140,4,694,1118
+C-02,t2.micro,1,140,4,788,848
+C-03,t2.micro,1,140,4,767.618,901.997
+C-04,t2.micro,2,140,4,630.006,782.382
+C-05,t2.small,1,140,4,720.005,885.050
+C-06,t2.medium,1,140,4,450.005,630.588
