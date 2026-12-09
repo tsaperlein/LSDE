@@ -1,0 +1,54 @@
+% Draft for independent review. Architecture decisions are proposals, not deployed results.
+%TC:macro \reportfigure [ignore,ignore,text,ignore,ignore]
+% Keep page balancing local to Part 1; do not stretch vertical gaps to fill pages.
+\par\begingroup
+\raggedbottom
+\subsection*{Architecture and request flow}
+
+Route~53 directs users to CloudFront, caching public assets to reduce latency and origin load; dynamic requests depend on London. ACM secures HTTPS (CloudFront: \texttt{us-east-1}; ALB: London). ALB ingress is restricted to CloudFront's prefix list; the listener checks a secret header~\cite{aws-cloudfront-origin}. ALB distributes traffic across two Availability Zones (AZs). EC2 offers OS, runtime and resource control over Lambda, but requires management.
+
+EC2 validates uploads and stores photos in S3, committing durable PostgreSQL jobs with version IDs before acknowledgement. Account-scoped upload IDs prevent duplicate jobs on retry. Workers poll and atomically lease jobs, renew leases and retry expired jobs within limits; only current, unexpired lease holders commit references for their own attempt in a transaction. Users poll status. S3 stores recipes, steps and estimated nutrition. PostgreSQL enforces ownership via foreign keys; DynamoDB offers ACID transactions but no foreign keys~\cite{aws-dynamodb-transactions}. S3 scales independently, reducing database backup overhead (Figure~\ref{fig:snapchef-architecture}).
+
+\subsection*{Security and network design}
+
+Public ALB and private app/database subnets isolate tiers; security groups restrict ALB-to-EC2-to-RDS ingress. Run the model under a restricted account without a listener. Use salted password hashes, expiring, revocable sessions, Secure/HttpOnly/SameSite cookies, CSRF and ownership checks.
+
+IAM instance profiles grant least privilege; retrieve rotated credentials via a Secrets Manager interface endpoint. Restrict database privileges; enforce S3 Block Public Access, S3/EBS/RDS encryption and TLS. S3 gateway access avoids internet exposure and S3 NAT charges~\cite{aws-s3-gateway}. Rotate the origin secret; never log secrets.
+
+\subsection*{High availability and scalability}
+
+Auto Scaling maintains at least two EC2 instances across AZs, replacing unhealthy targets after the grace period. Require model readiness; size each AZ for tested peak demand. One elected worker publishes runnable-job counts each minute; CloudWatch metric math divides by \texttt{GroupInServiceInstances} (equal worker capacity). Backlog-per-worker target tracking scales out/in independently of status polls; benchmark queue wait, set warm-up and drain workers via termination hooks~\cite{aws-asg-metric-math}. RDS Multi-AZ synchronously replicates to a non-readable standby; EC2 reconnects via the same DNS endpoint after automatic failover~\cite{aws-rds-multi-az}.
+
+\subsection*{Automatic backups and disaster recovery}
+
+London photo/recipe buckets asynchronously replicate new versions to Ireland; all four buckets are versioned. Restrict backup access and monitor lag~\cite{aws-s3-replication}. Retrieve earlier versions by key/ID; verify ownership and restore PostgreSQL references transactionally~\cite{aws-s3-object-versions}. RDS provides 14-day point-in-time recovery; native replication copies snapshots/logs to Ireland~\cite{aws-rds-pit,aws-rds-replicate-backups}.
+
+Transition cold photos over 128~KB after 30 days to Standard-IA if economical; keep recipes in Standard~\cite{aws-s3-lifecycle}. Disable expiry; retain versions referenced by live/recoverable records. Copy tested AMIs with the model to Ireland~\cite{aws-ec2-ami-copy}. Restore database, credentials and keys; redeploy via infrastructure as code. Reconcile references before redirecting CloudFront; flag missing objects unavailable or restore consistent earlier records/objects. Test recovery time/data loss.
+
+% Start page 2 with the diagram, after the first four subsections.
+\par\clearpage
+% Figure unchanged. In main(9).pdf (159.2 mm text width), diagram labels measure 10.61 PDF pt.
+% Fixed figure spacing (no stretch), independent of main.tex float settings.
+\begingroup
+\setlength{\intextsep}{6pt}
+\setlength{\textfloatsep}{6pt}
+\setlength{\floatsep}{6pt}
+\setlength{\abovecaptionskip}{5pt}
+\setlength{\belowcaptionskip}{0pt}
+\reportfigure{architecture/snapchef-architecture.pdf}{145mm}
+  {SnapChef architecture, network boundaries and request flow.}
+  {fig:snapchef-architecture}
+  {Architecture diagram unavailable. Include snapchef-architecture.pdf.}
+\endgroup
+
+\subsection*{Monitoring and email notification}
+
+EC2 publishes backlog count/age, errors and inference latency via a private CloudWatch interface endpoint~\cite{aws-cloudwatch-endpoint}; ALB supplies native target-health metrics~\cite{aws-alb-metrics}. Alarms notify operators via SNS. EventBridge invokes Lambda (\texttt{rate(5 minutes)}) for daily aggregation and deduplication: sum completed-minute CloudFront Requests since midnight UTC in \texttt{us-east-1}, including cache hits/uploads~\cite{aws-cloudfront-requests}. Above 10,000, SNS emails confirmed subscribers. Serialise checks; DynamoDB records successful publishes by UTC date. Failure after SNS acceptance can duplicate emails. Retry missing data; recheck yesterday after rollover; test 10,000/10,001.
+
+\subsection*{Cost-efficiency and architectural trade-offs}
+
+Right-size EC2/RDS; scale in to the tested minimum. Durable S3 is usage-priced. Local inference reduces network overhead but requires the application and model to scale together. Multi-AZ costs less than active-active multi-Region, accepting recovery delays and higher latency for distant users' dynamic requests. Standby, replication and endpoints incur charges.
+
+% Ship out Part 1 before restoring the main document's page-balancing settings.
+\par\clearpage
+\endgroup

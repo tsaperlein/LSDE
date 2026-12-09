@@ -1,0 +1,88 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.54cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage[font=normalsize,labelfont=bf]{caption}
+\usepackage{placeins}
+\usepackage[backend=biber,style=ieee,sorting=none]{biblatex}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figures/}{../../evidence/}}
+\addbibresource{references.bib}
+\setlength{\bibitemsep}{0pt}
+% Retain IEEE's online reference fields without printing long URLs across lines.
+\DeclareFieldFormat{url}{\href{#1}{Source}}
+\AtBeginBibliography{\raggedright}
+
+% article's nominal 11pt size is 10.95pt. Apply the floor to NFSS size requests
+% so inherited settings and explicit smaller text sizes use the same minimum.
+\makeatletter
+\let\report@set@fontsize\set@fontsize
+\def\set@fontsize#1#2#3{%
+  \report@set@fontsize{#1}{#2}{#3}%
+  \ifdim\f@size\p@<11\p@
+    \ifdim\f@baselineskip<13.6\p@
+      \report@set@fontsize{#1}{11}{13.6}%
+    \else
+      \report@set@fontsize{#1}{11}{#3}%
+    \fi
+  \fi
+}
+\makeatother
+\linespread{1}
+\AtBeginDocument{\normalsize}
+
+\newcounter{reportfigures}
+\AddToHook{env/figure/begin}{\stepcounter{reportfigures}}
+\AddToHook{env/figure*/begin}{\stepcounter{reportfigures}}
+\AtEndDocument{\typeout{Report figure count: \arabic{reportfigures}}}
+
+% TeXcount treats table cells as prose and excludes captions from the total.
+%TC:envir table [] 1
+%TC:envir table* [] 1
+%TC:envir tabular [ignore] 1
+%TC:envir tabular* [ignore,ignore] 1
+%TC:envir tabularx [ignore,ignore] 1
+%TC:envir longtable [ignore] 1
+%TC:macro \reportfigure [ignore,ignore,ignore,ignore,ignore]
+% Artwork path, reserved height, numbered caption, label, and evidence to supply.
+\newcommand{\reportfigure}[5]{%
+  \begin{figure}[htbp]
+    \centering
+    \IfFileExists{figures/#1}{%
+      \includegraphics[width=\linewidth,height=#2,keepaspectratio]{#1}%
+    }{%
+      \IfFileExists{../../evidence/#1}{%
+        \includegraphics[width=\linewidth,height=#2,keepaspectratio]{#1}%
+      }{%
+        \typeout{Report missing figure: \detokenize{#1}}%
+        \fbox{\begin{minipage}[c][#2][c]{0.9\linewidth}
+          \centering\texttt{\detokenize{#1}}\par\medskip
+          #5
+        \end{minipage}}%
+      }%
+    }%
+    \caption{#3}
+    \label{#4}
+  \end{figure}%
+}
+\begin{document}
+%TC:break Part 1
+\section*{Part 1. SnapChef}
+\label{report:part1}
+\input{sections/snapchef}
+\clearpage
+%TC:break Part 2
+\section*{Part 2. WordFreq}
+\label{report:part2}
+\input{sections/wordfreq}
+\clearpage
+\printbibliography[title={References}]
+% Keep the submission heading on the reference page at full text size.
+\vspace{-\baselineskip}
+%TC:break Submission details
+\section*{Submission details}
+% Enter credentials only in your private local submission copy.
+% Do not commit them to a repository or share them in chat.
+\noindent The coursework submission requires private AWS Academy login details.
+\end{document}

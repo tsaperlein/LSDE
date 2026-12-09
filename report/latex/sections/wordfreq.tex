@@ -1,0 +1,380 @@
+\begingroup
+\setlength{\floatsep}{10pt plus 2pt minus 2pt}
+\setlength{\textfloatsep}{12pt plus 2pt minus 2pt}
+\setlength{\intextsep}{10pt plus 2pt minus 2pt}
+\raggedbottom
+% Crop the existing evidence without changing the source image files.
+% Arguments: output width, file, fractional trims (left, bottom, right, top).
+\newcommand{\wfEvidenceCrop}[6]{%
+  \begingroup
+  \setbox0=\hbox{\includegraphics{#2}}%
+  \edef\wfCropArgs{\the\dimexpr#3\wd0\relax\space
+    \the\dimexpr#4\ht0\relax\space
+    \the\dimexpr#5\wd0\relax\space
+    \the\dimexpr#6\ht0\relax}%
+  \edef\wfCropCommand{\noexpand\includegraphics[width=#1,trim={\wfCropArgs},clip]{#2}}%
+  \wfCropCommand
+  \endgroup
+}
+
+\subsection*{Task A. Application setup}
+
+WordFreq reports the ten most frequent words and their counts for each plain-text file. A single Ubuntu \texttt{t2.micro} EC2 instance ran the supplied worker. Files were uploaded to a staging bucket and copied to the processing bucket. An S3 object-created event sent a notification to the \texttt{wordfreq-jobs} queue. The worker polled SQS, retrieved the file, wrote the counts to the \texttt{wordfreq} DynamoDB table keyed by the S3 path and sent a notification to \texttt{wordfreq-results}.
+
+The enabled \texttt{wordfreq.service} starts the worker at boot. Two test files were processed. Figure~\ref{fig:wordfreq-task-a-journal} shows an 18-second worker processing interval (receipt to logged success), not end-to-end batch latency. The DynamoDB item for \texttt{second-test.txt} contained ten word counts (Figure~\ref{fig:wordfreq-task-a-dynamodb}) and the results queue recorded two sends.
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[width=\linewidth,height=45mm,keepaspectratio]{lab-setup/A-worker-journal.png}
+  \caption{WordFreq service journal on 2 December 2026. The worker received the job at 18:51:11 and logged successful processing at 18:51:29.}
+  \label{fig:wordfreq-task-a-journal}
+\end{figure}
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[width=\linewidth,height=120mm,keepaspectratio]{lab-setup/A-dynamodb-word-counts.png}
+  \caption{Task A DynamoDB item for second-test.txt, showing the ten recorded word counts.}
+  \label{fig:wordfreq-task-a-dynamodb}
+\end{figure}
+
+\clearpage
+
+\subsection*{Task B. Auto Scaling}
+
+\subsubsection*{Scaling architecture and worker configuration}
+
+The EC2 Auto Scaling group (ASG) used one Availability Zone (AZ) and launch template version~1 (Figures~\ref{fig:wordfreq-task-b-architecture}, \ref{fig:wordfreq-task-b-config} and~\ref{fig:wordfreq-task-b-settings}). Identical \texttt{t2.micro} workers launched from the tested Amazon Machine Image (AMI), with the lab instance profile and boot-enabled systemd service. Minimum, initial desired and maximum capacities were 1, 1 and 4, keeping a live worker available and capping EC2 usage. EC2 health checks supported replacement. Workers pulled jobs independently from SQS, so no load balancer was needed.
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[width=\linewidth,height=185mm,keepaspectratio]{architecture/wordfreq-task-b-autoscaling.pdf}
+  \caption{Implemented WordFreq Auto Scaling architecture for the Task B baseline.}
+  \label{fig:wordfreq-task-b-architecture}
+\end{figure}
+
+\clearpage
+
+\begin{figure}[!ht]
+  \centering
+  \wfEvidenceCrop{.50\linewidth}{lab-setup/B-asg-configuration.png}{0}{.945}{.78}{0}
+  \par\smallskip
+  \wfEvidenceCrop{.43\linewidth}{lab-setup/B-asg-configuration.png}{.005}{.765}{.70}{.16}
+  \quad
+  \wfEvidenceCrop{.43\linewidth}{lab-setup/B-asg-configuration.png}{.35}{.765}{.35}{.16}
+  \par\smallskip
+  \wfEvidenceCrop{.48\linewidth}{lab-setup/B-asg-configuration.png}{.005}{.35}{.66}{.42}
+  \quad
+  \begin{minipage}[b]{.43\linewidth}
+    \centering
+    \wfEvidenceCrop{.92\linewidth}{lab-setup/B-asg-configuration.png}{.68}{.45}{.05}{.48}
+    \par\smallskip
+    \wfEvidenceCrop{.92\linewidth}{lab-setup/B-asg-configuration.png}{.005}{.025}{.72}{.85}
+  \end{minipage}
+  \caption{Task B baseline ASG capacity, launch template version 1, instance type and availability zone (detail crops from the same capture).}
+  \label{fig:wordfreq-task-b-config}
+\end{figure}
+
+\begin{figure}[!ht]
+  \centering
+  \wfEvidenceCrop{.46\linewidth}{lab-setup/B-01-asg-settings.png}{.34}{.64}{.42}{.17}
+  \quad
+  \wfEvidenceCrop{.46\linewidth}{lab-setup/B-01-asg-settings.png}{.67}{.27}{.09}{.53}
+  \caption{Task B ASG advanced settings, showing the NewestInstance termination policy and 300-second default cooldown (detail crops from the same capture).}
+  \label{fig:wordfreq-task-b-settings}
+\end{figure}
+
+\subsubsection*{Scaling policies and design decisions}
+
+Figure~\ref{fig:wordfreq-task-b-policies} shows both simple scaling policies. In \texttt{AWS/SQS}, the alarms used the 60-second mean of the queue's visible-message metric (\texttt{ApproximateNumberOf\allowbreak MessagesVisible}). A sample of at least ten visible messages triggered a one-worker increase. Three consecutive zero-message periods triggered a one-worker decrease. Missing data was treated as non-breaching. Queue depth measures waiting work directly. CPU utilisation can be low even with substantial demand because jobs include an artificial delay. The longer scale-in evaluation reduces reactions to transient lulls. Visible messages exclude jobs already in flight. Each policy specified a 120-second cooldown; the ASG default was 300 seconds. The \texttt{NewestInstance} policy selected the most recently launched eligible worker at scale-in (Figure~\ref{fig:wordfreq-task-b-settings}).
+
+\clearpage
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[width=\linewidth,height=85mm,keepaspectratio]{lab-setup/B-01-policy-scale-in-detail.png}
+  \par\smallskip
+  \includegraphics[width=\linewidth,height=85mm,keepaspectratio]{lab-setup/B-01-policy-scale-out-detail.png}
+  \caption{Task B simple scaling policies in the EC2 Auto Scaling console. The two panels are separate crops of the same capture.}
+  \label{fig:wordfreq-task-b-policies}
+\end{figure}
+
+\subsubsection*{Validation of scaling behaviour}
+
+The baseline worker started automatically and processed the smoke-test object. Under the same policies in C-01 and C-02, the group rose from one worker to four and returned to one. Successive added-worker launches were 182 and 173 seconds apart in C-01, and 182 and 172 seconds in C-02. The observed gaps exceeded two minutes; the cooldown did not imply an exact launch interval. In C-02, the three added workers each logged completed jobs and were terminated in reverse launch order. The original worker remained healthy.
+
+\clearpage
+
+\subsection*{Task C. Load testing and optimisation}
+
+\subsubsection*{Experimental methodology}
+
+Each run copied the same 140 staged text files into a fresh processing prefix with the jobs queue drained, one healthy ASG worker and the development instance stopped. The unchanged worker retained the application's artificial processing delay. The copy start was the timing origin and the first DynamoDB check containing exactly the 140 expected filenames was the verification endpoint. The run prefix distinguished fresh results from earlier items. Checking the exact set of filenames, rather than only the item count, prevents a duplicate or previous result from hiding a missing input. A paginated scan still observes the table over an interval, so it cannot date the final write precisely. Copy submission and frequency of result checks differed between runs. C-04 used a local command-line interface (CLI) submission and the copy still occurred between S3 buckets. Neither detected queue drain nor final scale-in was part of the completion timer.
+
+\subsubsection*{Experimental configurations}
+
+Table~\ref{tab:wordfreq-run-settings} summarises the settings shared across the six runs. The run-specific instance types and scale-out adjustments are recorded in Table~\ref{tab:wordfreq-load-tests}.
+
+\begin{table}[!ht]
+  \centering
+  \caption{Common scaling settings for C-01 to C-06. Both alarms used the 60-second average of visible jobs and treated missing data as non-breaching.}
+  \label{tab:wordfreq-run-settings}
+  \begin{tabular}{@{}ll@{}}
+    \hline
+    Setting & Recorded value \\
+    \hline
+    Minimum / initial desired / maximum & 1 / 1 / 4 \\
+    Scale-out alarm & $\geq 10$ visible, 1 of 1 datapoints \\
+    Scale-in alarm & $\leq 0$ visible, 3 of 3 datapoints \\
+    Scale-in adjustment & $-1$ \\
+    Policy cooldown / group default & 120 s each / 300 s \\
+    Termination policy & \texttt{NewestInstance} \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\clearpage
+
+\subsubsection*{Experimental execution and evidence}
+
+C-06 illustrates the evidence chain. Figure~\ref{fig:c06-s3} shows the 140 copied inputs; Figure~\ref{fig:c06-sqs} shows visible and in-flight jobs during processing.
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[width=\linewidth,height=85mm,keepaspectratio]{medium-worker-details/reviewed-s3-objects.png}
+  \caption{C-06 processing prefix containing 140 copied objects.}
+  \label{fig:c06-s3}
+\end{figure}
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[width=\linewidth,height=68mm,keepaspectratio]{medium-worker-details/reviewed-sqs-status.png}
+  \par\smallskip
+  \includegraphics[width=.32\linewidth]{medium-worker-details/sqs-visible-detail.png}
+  \quad
+  \includegraphics[width=.29\linewidth]{medium-worker-details/sqs-delayed-detail.png}
+  \par\smallskip
+  \includegraphics[width=.57\linewidth]{medium-worker-details/sqs-inflight-detail.png}
+  \caption{C-06 job queue during processing, with visible, in-flight and delayed message counts. Enlarged crops below the full capture show the three message counts.}
+  \label{fig:c06-sqs}
+\end{figure}
+
+\clearpage
+
+Figure~\ref{fig:c06-activity} ties launches and terminations to alarm actions.
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[width=\linewidth,height=85mm,keepaspectratio]{medium-worker-details/reviewed-asg-activity.png}
+  \par\smallskip
+  \includegraphics[width=\linewidth,height=140mm,keepaspectratio]{medium-worker-details/asg-activity-cause-detail.png}
+  \caption{C-06 Auto Scaling activities showing three policy-driven launches and three policy-driven terminations. The enlarged cause column is cropped from the same capture.}
+  \label{fig:c06-activity}
+\end{figure}
+
+\clearpage
+
+At peak, there were four healthy in-service workers (Figure~\ref{fig:c06-asg}). Figure~\ref{fig:c06-launched} shows the running workers and stopped development instance.
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[width=\linewidth,height=112mm,keepaspectratio]{medium-worker-details/reviewed-asg-peak.png}
+  \caption{C-06 Auto Scaling group at peak capacity, with four healthy instances in service.}
+  \label{fig:c06-asg}
+\end{figure}
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[width=\linewidth,height=65mm,keepaspectratio]{medium-worker-details/reviewed-ec2-launched.png}
+  \caption{C-06 EC2 instance list during load, showing the running workers and stopped development instance.}
+  \label{fig:c06-launched}
+\end{figure}
+
+\clearpage
+
+Figure~\ref{fig:c06-dynamodb} shows one file's output. The exact key-set check established batch completeness (later console recheck: Figure~\ref{fig:c06-dynamodb-all}).
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[width=\linewidth,height=125mm,keepaspectratio]{medium-worker-details/reviewed-dynamodb.png}
+  \caption{C-06 DynamoDB result for one input, with its filename and ten word counts.}
+  \label{fig:c06-dynamodb}
+\end{figure}
+
+\begin{figure}[!ht]
+  \centering
+  \wfEvidenceCrop{\linewidth}{medium-worker-details/dynamodb-all-results-recheck.png}{.005}{.79}{.25}{0}
+  \par\smallskip
+  \wfEvidenceCrop{.51\linewidth}{medium-worker-details/dynamodb-all-results-recheck.png}{.56}{.81}{.25}{.06}
+  \par\smallskip
+  \wfEvidenceCrop{.70\linewidth}{medium-worker-details/dynamodb-all-results-recheck.png}{.005}{.24}{.70}{.45}
+  \caption{C-06 later DynamoDB console recheck: the run-prefix filter returned 140 items (detail crops from the same capture). This is not the original timed verification.}
+  \label{fig:c06-dynamodb-all}
+\end{figure}
+
+\clearpage
+
+Two later queue readings were zero for visible, in-flight and delayed jobs (historical queue metrics: Figure~\ref{fig:c06-queue-history}). Figure~\ref{fig:c06-terminated} shows the EC2 states after scale-in; Figure~\ref{fig:c06-activity} also records the associated termination actions.
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[width=\linewidth,height=75mm,keepaspectratio]{load-tests/C-06-medium-workers/screenshots/C-06-sqs-combined-history.png}
+  \caption{C-06 historical SQS visible, in-flight and delayed message counts (UTC).}
+  \label{fig:c06-queue-history}
+\end{figure}
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[width=\linewidth,height=65mm,keepaspectratio]{medium-worker-details/reviewed-ec2-terminated.png}
+  \caption{C-06 EC2 instance list after scale-in, showing terminated workers and the remaining running worker.}
+  \label{fig:c06-terminated}
+\end{figure}
+
+\clearpage
+
+\subsubsection*{Experimental results}
+
+Table~\ref{tab:wordfreq-load-tests} gives verification upper bounds, and Figure~\ref{fig:wordfreq-experiment-comparison} plots the recorded intervals. For paced scans with recorded start times, the conservative lower bound is the start of the last incomplete scan, since writes can occur while its pages are read. The C-01 timestamps come from the operator record. A later direct scan confirmed the output set. C-02 used roughly minute-spaced checks. Later runs targeted 90-second intervals, with gaps in C-03.
+
+\begin{table}[!ht]
+  \centering
+  \caption{Observed verification times for the 140-file runs. Add is the scale-out adjustment; peak is the maximum worker count. Intervals, where recorded, bound batch completion from copy start.}
+  \label{tab:wordfreq-load-tests}
+  \begin{tabular}{@{}llrrrl@{}}
+    \hline
+    Run & Instance type & Add & Peak & Verification (s) & Interval (s) \\
+    \hline
+  C-01 & \texttt{t2.micro}  & +1 & 4 & 1118    & (694, 1118] \\
+  C-02 & \texttt{t2.micro}  & +1 & 4 & 848     & (788, 848] \\
+    C-03 & \texttt{t2.micro}  & +1 & 4 & 901.997 & (767.618, 901.997] \\
+    C-04 & \texttt{t2.micro}  & +2 & 4 & 782.382 & (630.006, 782.382] \\
+    C-05 & \texttt{t2.small}  & +1 & 4 & 885.050 & (720.005, 885.050] \\
+    C-06 & \texttt{t2.medium} & +1 & 4 & 630.588 & (450.005, 630.588] \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[width=\linewidth,height=125mm,keepaspectratio]{wordfreq-run-comparison.pdf}
+  \caption{Verification times and recorded completion intervals for the six Task C runs.}
+  \label{fig:wordfreq-experiment-comparison}
+\end{figure}
+
+\clearpage
+
+\subsubsection*{Comparative analysis and optimisation}
+
+The three nominally matching \texttt{t2.micro} runs produced verification bounds from 848 to 1118 seconds, showing how verification timing and run conditions affect the comparison. C-04 launched two workers in its first action and reached its first full check about 66 seconds earlier than C-02, but its completion interval overlaps C-03's. The earlier increase plausibly reduced waiting time without increasing peak capacity (Figures~\ref{fig:c04-capacity-history} and~\ref{fig:c06-capacity-history}). C-05 added memory while retaining one worker slot and recorded a verification bound within the baseline range. C-06's initial worker had two verified slots, and the run had the earliest verification at 630.588 seconds, 25.6\% below C-02’s 848-second verification time (not a measured reduction in actual completion time). Its recorded completion interval overlaps C-04's, so the order of actual completion is unresolved.
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[width=\linewidth,height=75mm,keepaspectratio]{load-tests/C-04-two-at-a-time/screenshots/C-04-asg-capacity-history.png}
+  \caption{C-04 historical ASG desired and in-service capacity (UTC), showing the two-worker initial increase.}
+  \label{fig:c04-capacity-history}
+\end{figure}
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[width=\linewidth,height=75mm,keepaspectratio]{load-tests/C-06-medium-workers/screenshots/C-06-asg-capacity-history.png}
+  \caption{C-06 historical ASG desired and in-service capacity (UTC), showing the scale-out and scale-in cycle.}
+  \label{fig:c06-capacity-history}
+\end{figure}
+
+\clearpage
+
+Instance age, CPU credits and launch times varied. Concurrent file downloads and database capacity could affect throughput, but the runs do not isolate either cause. Paced database checks also add observation latency. C-03 showed seven in-flight messages after visible depth had reached zero, illustrating why a visible-only signal cannot establish completion. In C-03, the first termination finished before the complete output set was observed. The polling times establish that ordering and leave the final write time uncertain. The newest worker's processing journal is unavailable in C-03 through C-06, which makes it difficult to identify each worker's contribution even where output was verified.
+
+Compute was estimated by multiplying aggregate instance-seconds (baseline from copy start to return to one, extra workers from launch to termination) by the hourly rate divided by 3600. Published Linux On-Demand rates in \texttt{us-east-1} are \$0.0116/h (C-04, \texttt{t2.micro}) and \$0.0464/h (C-06, \texttt{t2.medium}). Rounded costs of \$0.0124 and \$0.0360 imply approximately 3850 and 2790 instance-seconds, respectively~\cite{aws-t2-prices}. These implied durations are not independently verified activity-log totals. Estimates exclude pre-run idle time, EBS, networking and service requests. C-04 is the stronger cost-first candidate. C-06 gives the earliest observed verification at roughly 2.9 times C-04's estimated compute cost. Compare instance-seconds through scale-in as well as verification time. Earlier scale-out can reduce the wait for work but leave extra instances running after the queue has drained.
+
+\FloatBarrier
+
+\subsubsection*{Final configuration and limitations}
+
+\begin{sloppypar}
+The retained C-06 launch template version~3 (\texttt{t2.medium}) and +1/$-1$ policies are appropriate for a demonstration focused on reducing latency at 1/1/4. A repeat comparison should hold worker age, credit mode and observation cadence constant. Repeat and alternate C-04 and C-06 configurations to reduce time-of-day effects. Measure first worker readiness, queue wait, credits and database consumption separately. Include a cold-start series to evaluate the redesign against a live baseline.
+\end{sloppypar}
+
+\subsubsection*{Cleanup and final environment state}
+
+\begin{sloppypar}
+After testing, the processing bucket was emptied of 843 designated objects (Figure~\ref{fig:wordfreq-final-cleanup}) and the results remained in DynamoDB. Automatic scale-in to one was observed. The end-of-session capacity was subsequently set to 0/0/0, with the template and policies retained for reactivation.
+\end{sloppypar}
+
+\begin{figure}[!ht]
+  \centering
+  \wfEvidenceCrop{.62\linewidth}{lab-cleanup/s3-cleanup.png}{0}{.86}{.78}{0}
+  \quad
+  \wfEvidenceCrop{.29\linewidth}{lab-cleanup/s3-cleanup.png}{.012}{.59}{.89}{.32}
+  \par\smallskip
+  \wfEvidenceCrop{.54\linewidth}{lab-cleanup/s3-cleanup.png}{.40}{.15}{.40}{.69}
+  \caption{Final processing S3 bucket after cleanup, showing zero objects (detail crops from the same capture).}
+  \label{fig:wordfreq-final-cleanup}
+\end{figure}
+
+\clearpage
+\subsection*{Task D. Architecture redesign}
+
+Figures~\ref{fig:wordfreq-redesign} and~\ref{fig:wordfreq-redesign-recovery} show the proposed data, capacity and recovery paths around the unchanged worker. The redesign is for occasional batches and was not tested in the lab.
+% Author check: confirm EventBridge scheduled rules (including service coverage),
+% Lambda scheduling, DynamoDB conditional updates, heartbeat alarms and SQS
+% private endpoint features against the enrolled Cloud Foundations materials
+% and the saved coursework Q&A before submission.
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[page=1,width=\linewidth,height=200mm,keepaspectratio]{architecture/wordfreq-task-d-redesign-print-layout.pdf}
+  \caption{Proposed WordFreq architecture, panel 1 of 2. Worker placement, data flow and capacity control.}
+  \label{fig:wordfreq-redesign}
+\end{figure}
+
+\clearpage
+
+\subsubsection*{Resilience and availability}
+
+Place one ASG across two AZs with EC2 health-based replacement and a pinned template pointing to the tested, boot-ready AMI. Retain Standard SQS and its 200-second worker receive override. Compare that interval with the tail of receipt-to-acknowledgement times and the tolerable retry delay. If a worker fails before deleting a job, it can become visible again. Standard delivery can also repeat independently of expiry~\cite{aws-sqs-visibility}. Use DynamoDB as the durable result record. Monitor visible backlog, age of oldest message, EC2 status and desired versus in-service capacity. Infrastructure health alone cannot detect stalled processing. Alert when job age grows despite healthy instances. Check service logs and confirm whether writes continue before replacing a worker or increasing capacity. With one active worker, processing can pause during replacement or AZ loss. The queue retains pending work and there is no load balancer.
+
+\subsubsection*{Cost efficiency for occasional use}
+
+Set minimum and idle desired capacity to zero, with a maximum of four. An EventBridge scheduled rule invokes a Lambda function each minute, with only one invocation running at a time~\cite{aws-scheduled-rules}. It reads the visible, in-flight and delayed counts from SQS~\cite{aws-sqs-attributes}, checks ASG state and is the only automated writer of desired capacity. This combines scheduled and demand-driven scaling concepts. A visible job at zero wakes one \texttt{t2.micro} On-Demand worker. Once it is in service, two successive checks with at least ten visible jobs justify adding two workers, capped at four. Wait for new capacity to settle before another increase. The two-worker increase is based on C-04, which started with a running worker. Cold wake-up and boot delay remain unmeasured.
+
+Keep the count of consecutive empty-queue checks and last counted minute in a separate DynamoDB table. A conditional update prevents counting the same scheduled minute twice~\cite{aws-dynamodb-update-item}. Require three successive successful minute-spaced checks with visible, in-flight and delayed counts all zero. Reset on gaps, failures or nonzero readings. Recheck before removing one worker at a time and keep wake-up enabled. Approximate counts can miss work arriving during scale-in. Unacknowledged jobs can reappear and wake workers again. Lambda publishes a heartbeat after each successful check, including at zero workers. A CloudWatch alarm treats missing heartbeats as breaches and notifies the operator through SNS~\cite{aws-cloudwatch-missing-data}. A proposed target is a first ready worker within five minutes of a new batch, to be tested alongside arrival during termination and recovery from failed boots.
+
+Per-request billing suits sporadic batches~\cite{aws-dynamodb-on-demand}. Storage and backups are charged separately. Account for SQS, monitoring, controller invocations, retained snapshots and networking. Associate the S3 and DynamoDB gateway endpoints with the worker route tables in both AZs. This avoids NAT charges for those services. The SQS interface endpoint incurs fixed charges while idle. Public-address workers with closed ingress may cost less per occasional batch, with broader egress exposure. NAT gateways add fixed and traffic charges. Compare monthly endpoint charges with expected active worker-hours and request volume before sizing the private network.
+
+\clearpage
+
+\subsubsection*{Long-term backups}
+
+Enable S3 Versioning on original inputs. After a valuable batch, the operator copies selected input versions to a restricted backup bucket without job notifications. Transition cold copies to S3 Glacier using Lifecycle rules and keep processing inputs immediately readable. Archive retrieval adds delay. Restore to a non-triggering location, verify the required version, then deliberately copy it into the processing prefix to replay it. The operator also takes dated native DynamoDB backups after valuable batches and enforces an initial 90-day retention period. Point-in-time recovery can supplement these batch snapshots~\cite{aws-dynamodb-backups}. Restore to a new table, validate it and update the worker configuration and IAM scope before resuming. Before replaying a batch, compare the backup manifest with restored result keys to avoid unnecessary reprocessing. Retain the tested AMI, backing snapshots and launch-template version together for worker recovery.
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[page=2,width=\linewidth,height=160mm,keepaspectratio]{architecture/wordfreq-task-d-redesign-print-layout.pdf}
+  \caption{Proposed WordFreq architecture, panel 2 of 2. Backup, recovery and access controls.}
+  \label{fig:wordfreq-redesign-recovery}
+\end{figure}
+
+\clearpage
+
+\subsubsection*{Prevention of unauthorised access}
+
+Use private worker subnets, no public SSH and private DNS on an SQS interface endpoint across both AZs~\cite{aws-sqs-endpoints}. Limit the endpoint policy to the jobs and results queues for the worker role. Give workers permission only to read processing objects, receive, delete and extend visibility on jobs, send results and write the designated table. Give uploaders and backup operators separate permission scopes. Scope the controller role to reading queue attributes and ASG state, changing the named group’s capacity, reading and updating the scaling-state table, and publishing the heartbeat metric. Replace wildcard SQS access with an S3 service principal allowed to send only to the jobs queue and only from the processing bucket and its owning account~\cite{aws-s3-queue}. Enforce S3 Block Public Access, restricted resource policies, encryption, HTTPS and administrator MFA.
+
+\FloatBarrier
+
+\subsection*{Task E. Alternative processing services}
+
+\subsubsection*{Alternative 1: Hadoop MapReduce on Amazon EMR}
+
+Use Hadoop Streaming to read the input objects as splits. Emit a count keyed by file identifier and normalised word. Local combining can reduce traffic before reducers sum each key. A second stage groups the totals by file, retaining its ten highest counts with an explicit tie rule. This adapts the course WordCount exercise to per-file output. Parallel splits can help with large files and Hadoop can re-execute failed tasks. HDFS replication protects staged blocks from a node failure, while retained S3 input and output survive cluster termination. The extra shuffle, disk materialisation and cluster start-up make this a better candidate for larger batches than for occasional small uploads.
+
+\subsubsection*{Alternative 2: Apache Spark on Amazon EMR}
+
+Retain the source path while tokenising text, then group a PySpark DataFrame by path and word. Count tokens and rank within each path by descending count, with the same tie rule. Partitioned executors process splits concurrently. Spark can recover lost partitions from their lineage and retain reused data in memory~\cite{apache-spark-rdd}. Restart a failed application from durable S3 inputs. Memory pressure, shuffle spill and cluster charges can offset the advantage for simple one-pass workloads. Avoid caching raw text for a single pass. Cache intermediate counts only if another stage reuses them, and test whether a large file skews the per-file ranking stage.
+
+\subsubsection*{Comparison and validation}
+
+Both alternatives require matching tokenisation and validating per-file results. Hadoop suits large one-pass batches where disk-based processing is acceptable; Spark is better suited to repeated computations that can reuse intermediate data in memory. Benchmark the same file set from cluster start to durable output and report throughput separately for the processing stage. Include a worker-loss trial and compare whole-batch cost. Their relative speed and recovery times were not measured.
+
+\FloatBarrier
+\endgroup
